@@ -20,3 +20,7 @@ work/
 *.pid
 *.tif
 .DS_Store
+/site/atlas/
+/site/places.json
+*.nrt
+*.nrb

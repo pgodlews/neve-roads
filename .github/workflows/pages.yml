@@ -1,0 +1,36 @@
+name: Tile explorer
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the map imagery and place index
+        run: |
+          curl -fLsS --retry 4 --retry-all-errors 'https://huggingface.co/datasets/pgodlews/neve-roads-england/resolve/27324870aec2c5242fafcb92e60a03fceb22f2e3/atlas.zip' -o atlas.zip
+          echo '1e0df16f01991e74c3fc7cb2145a30657aaaad4240d191845d5cc4dc5a363d5d  atlas.zip' | sha256sum -c
+          echo '91ce057f2db051f0d5a4178ab157b3f24bfac168ad4d010e20a8bbc959fc7b0c  site/catalog.json' | sha256sum -c
+          unzip -q atlas.zip -d site
+          node --check site/app.js
+          test -s site/places.json && test -s site/atlas/england.webp
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deploy

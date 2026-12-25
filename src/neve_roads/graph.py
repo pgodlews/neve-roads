@@ -141,6 +141,11 @@ class Profile:
 class Graph:
     def __init__(self, folder):
         folder = Path(folder)
+        if folder.is_file():
+            from .tiles import attach
+
+            attach(self, folder)
+            return
         self.metadata = json.loads((folder / "manifest.json").read_text())
         if self.metadata["format"] != 1:
             raise ValueError("Unsupported graph version")
