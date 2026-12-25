@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "neve-roads"
+version = "0.1.0"
+description = "Elevation profiles and directed road graphs for OSRM routes from Névé terrain packs"
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.26", "zstandard>=0.22"]
+
+[project.optional-dependencies]
+nvpk = ["neve[fast]==0.7.2"]
+build = ["neve[fast]==0.7.2","neve-rs==0.5.0","shapely>=2.1","osmium>=4.0","pyproj>=3.7","requests>=2.32"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff"]
+
+[project.scripts]
+neve-roads = "neve_roads.cli:main"
+
+[project.urls]
+Repository = "https://github.com/pgodlews/neve-roads"
+
+[tool.ruff.lint]
+extend-select = ["I"]

@@ -1,0 +1,61 @@
+"""Névé Roads command line."""
+
+import argparse
+import json
+from pathlib import Path
+
+from . import Graph
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="neve-roads")
+    cmd = parser.add_subparsers(dest="command", required=True)
+    build = cmd.add_parser(
+        "build", help="Create a graph from matching OSRM and PBF inputs"
+    )
+    for key in ("pbf", "osrm", "dtm", "work", "output"):
+        build.add_argument("--" + key, type=Path, required=True)
+    build.add_argument(
+        "--grid", type=Path, help="Directory containing the OSTN15 PROJ grid"
+    )
+    build.add_argument("--workers", type=int, default=6)
+    build.add_argument("--step", type=float, default=5)
+    build.add_argument("--relation", type=int, default=58447)
+    build.add_argument("--mask", type=Path, help="Optional WGS84 GeoJSON polygon")
+    build.add_argument("--codec", choices=["delta", "nvpk"], default="delta")
+    build.add_argument(
+        "--error-m",
+        type=float,
+        default=0.02,
+        help="Profile encoding error in metres (0.02 to 0.5)",
+    )
+    info = cmd.add_parser("inspect", help="Show graph metadata")
+    info.add_argument("graph", type=Path)
+    route = cmd.add_parser(
+        "route", help="Summarise every alternative in an OSRM response"
+    )
+    route.add_argument("graph", type=Path)
+    route.add_argument("response", type=Path)
+    route.add_argument(
+        "--speed-kmh", type=float, help="Add a constant speed energy scenario"
+    )
+    args = vars(parser.parse_args())
+    command = args.pop("command")
+    if command == "build":
+        from .build import build as run
+
+        result = run(**args)
+    elif command == "inspect":
+        result = json.loads((args["graph"] / "manifest.json").read_text())
+    else:
+        result = []
+        with Graph(args["graph"]) as graph:
+            for i, route in enumerate(
+                json.loads(args["response"].read_text())["routes"]
+            ):
+                profile = graph.route(route)
+                row = dict(alternative=i, **profile.summary())
+                if args["speed_kmh"] is not None:
+                    row.update(profile.energy(speed_kmh=args["speed_kmh"]))
+                result.append(row)
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
