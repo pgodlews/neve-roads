@@ -52,9 +52,47 @@ def main():
     route.add_argument(
         "--speed-kmh", type=float, help="Add a constant speed energy scenario"
     )
+    eco = cmd.add_parser(
+        "eco", help="Search from the endpoints of an annotated OSRM route"
+    )
+    eco.add_argument("graph", type=Path)
+    eco.add_argument("osrm", type=Path, help="Matching .osrm base path")
+    eco.add_argument("response", type=Path)
+    eco.add_argument("--max-seconds", type=float, default=float("inf"))
+    eco.add_argument("--jit", action="store_true", help="Accelerate search with Numba")
     args = vars(parser.parse_args())
     command = args.pop("command")
-    if command == "build":
+    if command == "eco":
+        from dataclasses import asdict
+
+        from .energy import rank
+        from .routing import Router, Snap
+        from .timing import Timings
+
+        reference = json.loads(args["response"].read_text())["routes"][0]
+        legs = reference["legs"]
+        coords = reference["geometry"]["coordinates"]
+        with Graph(args["graph"]) as graph:
+            start = Snap.from_pair(
+                graph, *legs[0]["annotation"]["nodes"][:2], coords[0]
+            )
+            end = Snap.from_pair(
+                graph, *legs[-1]["annotation"]["nodes"][-2:], coords[-1]
+            )
+            router = Router(
+                graph, Timings.from_osrm(graph, args["osrm"]), jit=args["jit"]
+            )
+            result = {
+                "routes": [
+                    {**r, "energy": asdict(e), "comparable_kwh": kwh}
+                    for kwh, e, r in rank(
+                        graph,
+                        router.candidates(start, end),
+                        max_seconds=args["max_seconds"],
+                    )
+                ]
+            }
+    elif command == "build":
         from .build import build as run
 
         result = run(**args)
