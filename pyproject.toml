@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "neve-roads"
 version = "0.1.0"
-description = "Elevation profiles and directed road graphs for OSRM routes from Névé terrain packs"
+description = "Build directed road graphs from OpenStreetMap and LiDAR, then estimate gradients and EV energy use along OSRM routes offline"
 license = "MIT"
 readme = "README.md"
 requires-python = ">=3.11"

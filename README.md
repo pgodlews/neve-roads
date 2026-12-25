@@ -1,8 +1,18 @@
 # Névé Roads
 
-**Elevation profiles for OSRM routes, from one-metre LiDAR.** Query a road by its OpenStreetMap node IDs, inspect a directed turn graph, or compare the climbing and battery energy of several routes. OSRM finds legal paths. Névé Roads adds terrain offline, without changing your routing service.
+![An orange route winds through a village and over contoured hills, with junctions and elevation samples marked along the road.](docs/assets/neve-roads.webp)
 
-The first adapter targets **OSRM 26.4.1** driving graphs and [Névé England LiDAR](https://huggingface.co/datasets/pgodlews/neve-england-lidar-1m) terrain packs. The England build fits in **1.48 GB**. The graph and terrain data are built separately from this repository.
+**How much extra energy does the hill cost?** Névé Roads combines OpenStreetMap roads with 1 m LiDAR terrain to compare climbs, gradients and estimated EV energy use along OSRM routes. OSRM finds the routes. Névé Roads reads their elevation profiles offline.
+
+The Python library and command-line tool can build a directed road graph, look up a road segment by its OSM node IDs and score route alternatives. The [England build](docs/format.md) covers **491,369 km** of road geometry in **1.48 GB**.
+
+## Getting started
+
+This repository includes the library, graph builder, examples and tests. The prebuilt England graph, OSM extract and LiDAR tiles are separate from the code. There is currently no graph download on GitHub.
+
+- **Building your first graph?** Start with [the Bristol example](#build-a-bristol-graph) and one 21 MB terrain tile. You still need the UK routing files.
+- **Building for England?** Follow the [build instructions](#build-a-graph) with OSRM 26.4.1 and [Névé England LiDAR](https://huggingface.co/datasets/pgodlews/neve-england-lidar-1m).
+- **Already have a graph?** [Read a graph](#read-a-graph) with Python or the CLI. The default reader needs only NumPy and Zstandard.
 
 ## Why keep the whole profile?
 
@@ -17,7 +27,7 @@ Both had complete modelled coverage. This example holds speed at 50 km/h and veh
 
 ## Read a graph
 
-Use Python 3.11 or later. Run the following in a checkout. For an existing default graph the reader needs only NumPy and Zstandard.
+Use Python 3.11 or later. From a checkout, install the package and inspect an existing graph in `data/england`.
 
 ```sh
 python -m pip install .
@@ -58,6 +68,8 @@ with Graph("data/england") as roads:
 
 ## Build a graph
 
+Both Bristol and England use the same setup. Run the commands from the repository root.
+
 1. Install the builder on a little-endian Linux host. The full build was tested with Python 3.12. Allow space for the PBF, OSRM files, 26.38 GB of compact terrain, a 2.2 GB work directory and the output. A 32 GB or larger RAM budget is recommended for the UK input.
 2. Use a matching [Geofabrik UK extract](https://download.geofabrik.de/europe/united-kingdom.html) and OSRM **26.4.1** car extraction. Keep the original PBF and the extracted `.osrm.geometry`, `.osrm.nbg_nodes`, `.osrm.ebg_nodes` and `.osrm.ebg` files together. For a fresh extract, use [osrm-extract](https://github.com/Project-OSRM/osrm-backend/tree/v26.4.1) with the car profile. The OSRM prefix ending in `.osrm` need not itself exist.
 3. Install the OSTN15 transformation grid and select the DTM layer. An existing mirror of the pinned compact DTM can be used read-only. Point `--dtm` at the directory containing the NVPK files. The packaged manifest checks file sizes and digests. The download command can be omitted for an existing mirror.
@@ -66,14 +78,12 @@ with Graph("data/england") as roads:
 python -m pip install '.[build]'
 mkdir -p data/proj
 curl -fLsS https://cdn.proj.org/uk_os_OSTN15_NTv2_OSGBtoETRS.tif -o data/proj/uk_os_OSTN15_NTv2_OSGBtoETRS.tif
-python scripts/fetch_dtm.py data/compact
 export RAYON_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-neve-roads build --pbf data/united-kingdom-latest.osm.pbf \
-  --osrm data/united-kingdom-latest.osrm --dtm data/compact --grid data/proj \
-  --work work/england --output data/england --workers 6
 ```
 
-**Try Bristol first.** With the same UK routing inputs, fetch just one 21 MB tile and restrict the output. This saves LiDAR download and decoding time. The importer still reads the UK topology.
+### Build a Bristol graph
+
+After the [shared setup](#build-a-graph), run these commands to build a small graph using the [Bristol boundary](examples/bristol.geojson) and one 21 MB tile. The importer still reads the UK topology.
 
 ```sh
 python scripts/fetch_dtm.py data/demo --tiles ST57
@@ -81,6 +91,19 @@ neve-roads build --pbf data/united-kingdom-latest.osm.pbf \
   --osrm data/united-kingdom-latest.osrm --dtm data/demo --grid data/proj \
   --mask examples/bristol.geojson --work work/bristol --output data/bristol
 ```
+
+### Build the England graph
+
+After the [shared setup](#build-a-graph), download all 26.38 GB of compact terrain or use a local mirror.
+
+```sh
+python scripts/fetch_dtm.py data/compact
+neve-roads build --pbf data/united-kingdom-latest.osm.pbf \
+  --osrm data/united-kingdom-latest.osrm --dtm data/compact --grid data/proj \
+  --work work/england --output data/england --workers 6
+```
+
+### Build options
 
 An interrupted sampling run can resume with identical inputs and directories. Start with empty directories for a new build. The output is ready once `manifest.json` exists.
 
