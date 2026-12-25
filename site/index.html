@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Névé Roads · England tile explorer</title>
+    <meta
+      name="description"
+      content="Draw an area, select English road graph tiles and download offline elevations for OSRM."
+    />
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="vendor/leaflet.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="vendor/leaflet.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="./"
+        ><img src="mark.svg" width="36" height="36" alt="" />Névé Roads</a
+      >
+      <span class="division">Tile explorer</span>
+      <nav>
+        <a href="https://huggingface.co/datasets/pgodlews/neve-roads-england"
+          >Dataset ↗</a
+        ><a href="https://github.com/pgodlews/neve-roads">GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section id="scene" aria-label="Road map of England">
+        <div id="map" aria-label="Interactive road and elevation map"></div>
+        <div id="tools" role="group" aria-label="Map tools">
+          <button id="pan" aria-pressed="true" title="Move the map">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4"
+              /></svg
+            >Pan
+          </button>
+          <button id="rect" aria-pressed="false" title="Draw a rectangle">
+            <svg viewBox="0 0 24 24">
+              <path stroke-dasharray="4 3" d="M2 4H22V20H2Z" /></svg
+            >Rectangle
+          </button>
+          <button id="poly" aria-pressed="false" title="Draw a polygon">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 9L11 3L21 8L17 21L5 18Z" />
+              <circle cx="11" cy="3" r="2" />
+              <circle cx="17" cy="21" r="2" />
+              <circle cx="3" cy="9" r="2" /></svg
+            >Polygon
+          </button>
+        </div>
+        <div id="drawbar" hidden>
+          <span id="hint"></span><button id="done">Finish</button
+          ><button id="cancel">Cancel</button>
+        </div>
+        <div id="zoom">
+          <button id="plus" aria-label="Zoom in">+</button
+          ><button id="minus" aria-label="Zoom out">−</button
+          ><button id="fit" title="Fit selection" aria-label="Fit selection">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 10V4H10 M14 4H20V10 M20 14V20H14 M10 20H4V14" />
+            </svg>
+          </button>
+        </div>
+        <div id="legend">
+          Road elevation <span class="ramp"></span> 0 – 250+ m
+        </div>
+
+        <div id="credit">
+          ©
+          <a href="https://www.openstreetmap.org/copyright"
+            >OpenStreetMap contributors</a
+          >
+          · <a href="#terms" id="dataTerms">Environment Agency</a> ·
+          <a href="https://leafletjs.com">Leaflet</a>
+        </div>
+      </section>
+      <aside>
+        <div class="top">
+          <div class="eyebrow">
+            <span class="dot"></span> England <span class="sub">/</span> 815
+            tiles
+          </div>
+          <h1>Choose an area</h1>
+          <div id="finder">
+            <label for="place" class="sr"
+              >Search English cities, towns and villages</label
+            ><svg viewBox="0 0 24 24">
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" /></svg
+            ><input
+              id="place"
+              type="search"
+              autocomplete="off"
+              placeholder="Search a city, town or village"
+              disabled
+            />
+            <div id="results" hidden></div>
+          </div>
+          <div class="shortcuts">
+            <button id="leeds">Leeds</button
+            ><button id="bristol">Bristol</button
+            ><button id="england">View England</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="row">
+            <span class="eyebrow">Selection</span
+            ><button id="clear" class="text">Clear</button>
+          </div>
+          <h2 id="area">Loading map…</h2>
+          <div class="stats">
+            <div><strong id="ntiles">—</strong><small>Graph tiles</small></div>
+            <div><strong id="bytes">—</strong><small>Download</small></div>
+          </div>
+          <p id="coverage">
+            Each download includes whole tiles. Roads at tile boundaries join
+            automatically.
+          </p>
+          <button class="primary" id="download" disabled>
+            <svg viewBox="0 0 24 24">
+              <path d="M12 2v13M6 10l6 6 6-6M3 16v5h18v-5" /></svg
+            ><span>Download graph</span>
+          </button>
+          <div id="progress" role="status"></div>
+          <div class="links">
+            <button id="geojson" disabled>Save GeoJSON</button
+            ><button id="copy" disabled>Copy CLI command</button>
+          </div>
+          <details id="selection">
+            <summary>Tile details</summary>
+            <p id="tileNote"></p>
+            <div id="list"></div>
+          </details>
+        </div>
+        <footer>
+          <b>1 m LiDAR <span>·</span> OSRM 26.4.1</b>
+          <p>
+            Open the .nrb file offline with Névé Roads. Use a matching OSRM
+            snapshot for routing.
+          </p>
+          <a href="https://github.com/pgodlews/neve-roads#try-leeds"
+            >Reader guide ↗</a
+          >
+          <button class="text" id="about">About the data</button>
+        </footer>
+      </aside>
+    </main>
+    <dialog id="terms">
+      <form method="dialog">
+        <button class="close" aria-label="Close">×</button>
+      </form>
+      <div class="eyebrow">Névé Roads / England</div>
+      <h2>About this map</h2>
+      <p>
+        Roads are coloured by approximate ground elevation. The shaded backdrop
+        interpolates terrain between sampled roads. Labels show a selection of
+        settlements. Use the map to choose an area, not for navigation.
+      </p>
+      <p>
+        The dashed boundary marks your selection. Highlighted cells are the
+        complete tiles included in the download. Whole road geometries can
+        extend past their edges. The reader reconnects adjacent tiles and
+        removes duplicates.
+      </p>
+      <p>
+        Heights come from bare ground at up to 5 m spacing. Bridges, tunnels and
+        other uncertain spans can leave gaps. The OSRM car extract uses
+        OpenStreetMap data from 8 October 2026.
+      </p>
+      <p>
+        ©
+        <a href="https://www.openstreetmap.org/copyright"
+          >OpenStreetMap contributors</a
+        >
+        under the
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.
+        Contains Environment Agency information © Environment Agency copyright
+        and/or database right 2022. All rights reserved. Licensed under the
+        <a
+          href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+          >Open Government Licence v3.0</a
+        >.
+      </p>
+      <p>
+        Place search and area selection run in this browser. GitHub serves the
+        map. Hugging Face receives requests for the tiles you download.
+      </p>
+      <a href="https://huggingface.co/datasets/pgodlews/neve-roads-england"
+        >Source, licence and limitations ↗</a
+      >
+    </dialog>
+  </body>
+</html>

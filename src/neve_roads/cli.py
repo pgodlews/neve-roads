@@ -29,6 +29,19 @@ def main():
         default=0.02,
         help="Profile encoding error in metres (0.02 to 0.5)",
     )
+    export = cmd.add_parser("tile", help="Export spatial tiles from a delta graph")
+    export.add_argument("graph", type=Path)
+    export.add_argument("output", type=Path)
+    get = cmd.add_parser("download", help="Download an offline graph bundle")
+    get.add_argument("output", type=Path)
+    get.add_argument(
+        "--bbox",
+        nargs=4,
+        type=float,
+        required=True,
+        metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+    )
+    get.add_argument("--directory", type=Path, help="Local tile catalog directory")
     info = cmd.add_parser("inspect", help="Show graph metadata")
     info.add_argument("graph", type=Path)
     route = cmd.add_parser(
@@ -45,8 +58,19 @@ def main():
         from .build import build as run
 
         result = run(**args)
+    elif command == "tile":
+        from .tiling import export_tiles
+
+        catalog = export_tiles(args["graph"], args["output"])
+        result = {"tiles": len(catalog["tiles"]), "build": catalog["build"]}
+    elif command == "download":
+        from .tiles import download
+
+        output = download(**args)
+        result = {"path": str(output), "bytes": output.stat().st_size}
     elif command == "inspect":
-        result = json.loads((args["graph"] / "manifest.json").read_text())
+        with Graph(args["graph"]) as graph:
+            result = graph.metadata
     else:
         result = []
         with Graph(args["graph"]) as graph:

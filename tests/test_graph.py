@@ -157,3 +157,72 @@ def test_configurable_error(cm, tmp_path):
     encode(tmp_path, z, "delta", cm / 100)
     r = Profiles(tmp_path, "delta", cm / 100)
     np.testing.assert_allclose(z, r.read(0, len(z)), atol=cm / 100 + 1e-8, rtol=0)
+
+
+def test_tiles_roundtrip_and_corruption(graph, tmp_path):
+    from neve_roads import download
+    from neve_roads.tiles import select
+    from neve_roads.tiling import export_tiles
+
+    # Cross the meridian once. The middle geometry belongs to both cells.
+    coords = np.array([[-135, 0], [-45, 0], [45, 0], [135, 0]], dtype="i4")
+    graph.coords = coords
+    np.save(tmp_path / "coords.npy", coords)
+    folder = tmp_path / "tileset"
+    catalog = export_tiles(tmp_path, folder)
+    assert len(catalog["tiles"]) == 2
+    west = (-0.1, 0, 0, 0.1)
+    whole = (-0.1, 0, 0.1, 0.1)
+    assert len(select(catalog, west)["tiles"]) == 1
+    with pytest.raises(ValueError, match="No tiles"):
+        select(catalog, (1, 1, 2, 2))
+    with pytest.raises(ValueError, match="west"):
+        select(catalog, (1, 1, -1, 2))
+    with Graph(download(whole, tmp_path / "both.nrb", directory=folder)) as g:
+        assert g.metadata["spans"] == 3
+        assert g.metadata["samples"] == 9
+        for k in (
+            "src",
+            "dst",
+            "coords",
+            "ids",
+            "turn_offsets",
+            "successors",
+            "flags",
+            "state_ids",
+            "offsets",
+        ):
+            np.testing.assert_array_equal(getattr(g, k), getattr(graph, k))
+        assert list(g.state_spans(1)) == [(20, 10)]
+        test_route = route([10, 20, 30, 40], [10] * 3, coords[:, 0])
+        assert g.route(test_route).summary() == graph.route(test_route).summary()
+        np.testing.assert_array_equal(g.edge(40, 30).elevation_m, [6, 5, 4])
+        with pytest.raises(KeyError):
+            g.edge(30, 20)
+    with Graph(download(west, tmp_path / "west.nrb", directory=folder)) as g:
+        assert g.metadata["spans"] == 2
+        assert g.turns(2).size == 0
+        assert g.turns(0).tolist() == [2]
+        with pytest.raises(KeyError):
+            g.edge(30, 40)
+    with Graph(folder / "tiles/900/900-720.nrt") as g:
+        assert g.state_ids.tolist() == [2, 3]
+        assert g.turns(0).tolist() == [1]
+    path = tmp_path / "both.nrb"
+    with pytest.raises(FileExistsError):
+        download(whole, path, directory=folder)
+    raw = path.read_bytes()
+    path.write_bytes(raw[:-1])
+    with pytest.raises(ValueError, match="Checksum"):
+        Graph(path)
+    path.write_bytes(raw.replace(catalog["build"].encode(), b"0" * 64, 1))
+    with pytest.raises(ValueError, match="snapshot"):
+        Graph(path)
+    path.write_bytes(raw + b"x")
+    with pytest.raises(ValueError, match="trailing"):
+        Graph(path)
+    tile = next(folder.glob("tiles/*/*.nrt"))
+    tile.write_bytes(b"bad")
+    with pytest.raises(ValueError, match="Checksum"):
+        download(whole, tmp_path / "bad.nrb", directory=folder)
+    assert not (tmp_path / "bad.nrb").exists()

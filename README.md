@@ -4,15 +4,38 @@
 
 **How much extra energy does the hill cost?** Névé Roads combines OpenStreetMap roads with 1 m LiDAR terrain to compare climbs, gradients and estimated EV energy use along OSRM routes. OSRM finds the routes. Névé Roads reads their elevation profiles offline.
 
-The Python library and command-line tool can build a directed road graph, look up a road segment by its OSM node IDs and score route alternatives. The [England build](docs/format.md) covers **491,369 km** of road geometry in **1.48 GB**.
+**[Open the tile explorer](https://pgodlews.github.io/neve-roads/) · [England dataset](https://huggingface.co/datasets/pgodlews/neve-roads-england) · [Leeds example graph (10.67 MB)](https://huggingface.co/datasets/pgodlews/neve-roads-england/resolve/main/examples/leeds.nrb)**
 
-## Getting started
+The Python library and CLI read individual road segments by OSM node ID and score annotated routes offline. The [England graph](docs/format.md) covers **491,369 km** of road geometry. Download a few of the **815 tiles** or the [whole country (605 MB)](https://huggingface.co/datasets/pgodlews/neve-roads-england/resolve/main/england.nrb). The original memory-mapped build occupies 1.48 GB.
 
-This repository includes the library, graph builder, examples and tests. The prebuilt England graph, OSM extract and LiDAR tiles are separate from the code. There is currently no graph download on GitHub.
+## Try Leeds
 
-- **Building your first graph?** Start with [the Bristol example](#build-a-bristol-graph) and one 21 MB terrain tile. You still need the UK routing files.
-- **Building for England?** Follow the [build instructions](#build-a-graph) with OSRM 26.4.1 and [Névé England LiDAR](https://huggingface.co/datasets/pgodlews/neve-england-lidar-1m).
-- **Already have a graph?** [Read a graph](#read-a-graph) with Python or the CLI. The default reader needs only NumPy and Zstandard.
+Search the [map](https://pgodlews.github.io/neve-roads/), tap a cell or draw a rectangle or polygon. The dashed line marks the requested area. The shaded cells show what the bundle includes. A place name selects a rectangle around its centre. Leeds and Bristol have preset demo areas. Each download includes complete tiles and preserves whole road geometries at the edges.
+
+Use Python 3.11 or later. These commands fetch the same four tiles as the Leeds preset and score an example route across a tile boundary. Skip the download command if you saved `leeds.nrb` from the map. The example runs without a local OSRM service or a LiDAR mirror.
+
+```sh
+python -m pip install git+https://github.com/pgodlews/neve-roads.git
+neve-roads download leeds.nrb --bbox -1.65 53.73 -1.45 53.87
+neve-roads inspect leeds.nrb
+curl -fL https://huggingface.co/datasets/pgodlews/neve-roads-england/resolve/main/examples/leeds-route.json -o leeds-route.json
+neve-roads route leeds.nrb leeds-route.json --speed-kmh 50
+```
+
+The example covers 8.90 km with 92.6 m of ascent and 99.16% supported distance. At a constant 50 km/h, the model estimates 1.256 kWh on the supported sections. This is a terrain comparison using a synthetic journey between public coordinates.
+
+```python
+import json
+from pathlib import Path
+from neve_roads import Graph
+
+with Graph("leeds.nrb") as graph:
+    route = json.loads(Path("leeds-route.json").read_text())["routes"][0]
+    profile = graph.route(route)
+    print(profile.summary(), profile.energy(speed_kmh=50))
+```
+
+See [tile format and downloads](docs/tiles.md) for the Python downloader, integrity checks, memory requirements and custom exports. To build from raw data, follow the [builder guide](#build-a-graph).
 
 ## Why keep the whole profile?
 
