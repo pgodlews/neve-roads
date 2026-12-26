@@ -82,7 +82,18 @@ def estimate(graph, route, vehicle=DEFAULT_VEHICLE, *, wind=None):
         dt = dx / v
         elapsed = (dt.cumsum() - 0.5 * dt) * eta / dt.sum()
         flags = p.flags[p.distance_m[1:].searchsorted(mid)]
-        head, cross, known_wind = wind.components(elapsed, *position, flags)
+        from .road_wind import RoadShelter
+
+        spans = None
+        if isinstance(wind.shelter, RoadShelter):
+            if wind.shelter.graph is not graph:
+                raise ValueError("Road shelter belongs to another graph")
+            ids = np.concatenate([graph.locate(a["nodes"])[0] for a in annotations])
+            ii = np.minimum(d[d > 0].cumsum().searchsorted(mid), np.sum(d > 0) - 1)
+            spans = ids[d > 0][ii]
+        head, cross, known_wind = wind.components(
+            elapsed, *position, flags, spans=spans
+        )
         aero = drag_term(v, head, cross)
         coverage = float(dx[known_wind].sum() / total)
     work = (

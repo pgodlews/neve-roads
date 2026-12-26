@@ -14,20 +14,26 @@ MISSING = 255
 SCALE = 1_000_000
 
 
-def _rays():
+def _rays(radii=RADII):
     azimuth = np.arange(SECTORS) * (2 * np.pi / SECTORS)
     return np.rint(
-        np.stack([np.sin(azimuth), np.cos(azimuth)])[:, :, None] * RADII
+        np.stack([np.sin(azimuth), np.cos(azimuth)])[:, :, None] * radii
     ).astype(int)
 
 
-def exposure(ground, terrain, surface, vegetation):
+def exposure(ground, terrain, surface, vegetation, *, buildings=None, radii=RADII):
     """Estimate speed fractions from (site, compass sector, radius) arrays."""
     # Treat a canopy as partially permeable, never discount ground relief.
     height = np.maximum(0.0, surface - terrain)
     canopy = np.where(np.isfinite(vegetation) & (vegetation >= 2.5), vegetation, 0.0)
     obstacle = terrain + height - 0.5 * np.minimum(height, canopy)
-    slope = (obstacle - ground[:, None, None] - 1.5) / RADII
+    if buildings is not None:
+        # An extruded footprint is a solid lower bound on local surface
+        # height. Do not count the same roof twice.
+        obstacle = np.where(
+            buildings > 0, np.fmax(obstacle, terrain + buildings), obstacle
+        )
+    slope = (obstacle - ground[:, None, None] - 1.5) / radii
     valid = np.isfinite(slope)
     peak = np.max(np.where(valid, slope, 0.0), axis=-1).clip(min=0.0)
     # Half of the open-to-sheltered range at a 1:4 horizon slope.
@@ -91,22 +97,28 @@ class _Packs:
 
 
 def _sample(task):
-    packs, keys = task
+    packs, keys, buildings, radii = task
     x, y = np.divmod(keys, SCALE)
-    east, north = _rays()
+    east, north = _rays(radii)
     X = x[:, None] + np.r_[0, east.ravel()]
     Y = y[:, None] + np.r_[0, north.ravel()]
     z = packs.read(X, Y)
     ground = z[0, :, 0]
     layers = z[:, :, 1:].reshape(3, len(x), SECTORS, len(RADII))
-    factors = exposure(ground, *layers)
+    block = None
+    if buildings is not None:
+        block = buildings.sample(X[:, 1:], Y[:, 1:]).reshape(layers.shape[1:])
+    factors = exposure(ground, *layers, buildings=block, radii=radii)
     return np.where(np.isfinite(factors), np.rint(200 * factors), MISSING).astype("u1")
 
 
-def build_cells(root, keys, workers=1):
+def build_cells(root, keys, workers=1, *, buildings=None, radius=110):
     """Build a sparse index from 1 m cells encoded as easting * 10⁶ + northing."""
     from concurrent.futures import ThreadPoolExecutor
 
+    if not np.isfinite(radius) or not 30 <= radius <= 250:
+        raise ValueError("Use a radius between 30 and 250 m")
+    radii = 5 + (RADII - 5) * ((radius - 5) / 105)
     packs = _Packs(root)
     keys = np.unique(np.asarray(keys, dtype="i8"))
     if not len(keys) or np.any((keys < 0) | (keys >= 700000 * SCALE)):
@@ -121,7 +133,7 @@ def build_cells(root, keys, workers=1):
     ]
     table = np.empty((len(keys), SECTORS), "u1")
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        tasks = ((packs, keys[idx]) for idx in batches)
+        tasks = ((packs, keys[idx], buildings, radii) for idx in batches)
         for idx, rows in zip(batches, pool.map(_sample, tasks)):
             table[idx] = rows
     return Shelter(keys, table)

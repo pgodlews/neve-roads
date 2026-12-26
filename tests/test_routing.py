@@ -193,3 +193,56 @@ def test_optional_route_wind(fork):
     kwh, e, _ = next(rank(g, [route], wind=Wind((-5, 0))))
     assert kwh > base.kwh
     assert e.shelter_coverage == 0
+
+
+def test_wind_can_change_search_and_keep_calm_routes(fork, tmp_path):
+    from neve_roads.road_wind import RoadShelter
+    from neve_roads.shelter import Shelter
+    from neve_roads.wind import Wind
+
+    g, t = fork
+    g.profiles.data[:] = 0
+    table = np.full((6, 16), 150, "u1")
+    table[3:5, 4] = 30
+    shelter = RoadShelter(g, Shelter(np.arange(6), table), {})
+    path = tmp_path / "road.npz"
+    shelter.save(path)
+    shelter = RoadShelter.load(g, path)
+    a, b = Snap(0, 0), Snap(5, 1)
+    head = Wind.from_bearing(16, 90, shelter=shelter)
+    tail = Wind.from_bearing(16, 270, shelter=shelter)
+    routes = Router(g, t, wind=head)
+    assert list(routes.paths(a, b, penalties=[0], include_calm=True)) == [
+        (0, 3, 4, 5),
+        (0, 1, 2, 5),
+    ]
+    assert list(Router(g, t, wind=tail).paths(a, b, penalties=[0])) == [(0, 1, 2, 5)]
+    assert np.all(Router(g, t, wind=tail).wh >= 0)
+    assert all(
+        r[1].shelter_coverage == pytest.approx(1)
+        for r in rank(g, routes.candidates(a, b), wind=head)
+    )
+    g.coords[0, 0] += 1
+    with pytest.raises(ValueError, match="mismatch"):
+        RoadShelter.load(g, path)
+
+
+def test_speed_and_search_heading(fork):
+    from neve_roads.wind import Wind
+
+    g, t = fork
+    g.profiles.data[:] = 0
+    calm = Router(g, t)
+    west = Router(g, t, wind=Wind.from_bearing(16, 270))
+    assert west.wh[5] < calm.wh[5]
+    assert west.wh[6] > calm.wh[6]
+    v = Vehicle()
+
+    def headwind_extra(speed):
+        return v.cost(1000, 0, 1000 / speed, (10, 0)) - v.cost(1000, 0, 1000 / speed)
+
+    assert headwind_extra(30) > headwind_extra(10) > 0
+    with pytest.raises(ValueError):
+        Wind.from_bearing(-1, 270)
+    with pytest.raises(TypeError):
+        Router(g, t, wind=Wind(lambda *_: (0, 1)))

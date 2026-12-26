@@ -99,3 +99,38 @@ def test_sample_bends_and_zero_spans():
     route = {"geometry": {"coordinates": [[0, 0], [1, 0], [1, 0], [1, 1]]}}
     lon, lat, x, y = samples(route, np.array([5, 0, 5]), np.array([2.5, 7.5]))
     np.testing.assert_allclose([lon, lat, x, y], [[0.5, 1], [0, 0.5], [1, 0], [0, 1]])
+
+
+def test_osm_building_heights_and_no_double_counting():
+    from neve_roads.buildings import height
+
+    assert height({"height": "9 m", "building:levels": "4"}) == (9, "height")
+    assert height({"height": "10ft"})[0] == pytest.approx(3.048)
+    assert height({"height": "unknown", "building:levels": "4"}) == (12, "levels")
+    assert np.isnan(height({})[0])
+    ground = np.zeros(1)
+    dtm = np.zeros((1, SECTORS, len(RADII)))
+    building = dtm.copy()
+    building[:, 0] = 12
+    expected = exposure(ground, dtm, building, dtm)
+    for surface in (building, dtm):
+        np.testing.assert_allclose(
+            exposure(ground, dtm, surface, dtm, buildings=building), expected
+        )
+
+
+def test_courtyard_and_overlap():
+    pytest.importorskip("rasterio")
+    sh = pytest.importorskip("shapely")
+    from neve_roads.buildings import Buildings
+
+    outer = sh.box(980, 980, 1020, 1020)
+    courtyard = sh.box(990, 990, 1010, 1010)
+    complex_ = sh.difference(outer, courtyard)
+    b = Buildings.rasterize(
+        np.array([sh.box(980, 980, 985, 985), complex_]), np.array([12, 8]), {}
+    )
+    np.testing.assert_allclose(
+        b.sample(np.array([981, 989, 1000, 1018]), np.array([981, 989, 1000, 1018])),
+        [12, 8, 0, 8],
+    )

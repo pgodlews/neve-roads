@@ -32,13 +32,19 @@ class Vehicle:
         ):
             raise ValueError("Invalid vehicle")
 
-    def cost(self, distance, rise, seconds):
+    def cost(self, distance, rise, seconds, air=None):
         """Non-negative Wh proxy, removing a common potential energy term."""
         speed = np.clip(distance / np.maximum(seconds, 0.01), 2.8, 31.3)
+        aero = speed**2
+        if air is not None:
+            from .wind import drag_term
+
+            # Keep the potential-reweighted Dijkstra proxy nonnegative
+            # even if a strong tailwind overtakes the car.
+            aero = np.maximum(0, drag_term(speed, *air))
         gravity = self.mass_kg * 9.80665 * rise
         work = gravity + distance * (
-            self.mass_kg * 9.80665 * self.rolling
-            + 0.6125 * self.drag_area_m2 * speed**2
+            self.mass_kg * 9.80665 * self.rolling + 0.6125 * self.drag_area_m2 * aero
         )
         battery = np.where(
             work >= 0,
@@ -62,7 +68,12 @@ def _rises(graph):
     return dh
 
 
-def _weights(g, times, vehicle, terrain):
+def _weights(g, times, vehicle, terrain, wind):
+    air = None
+    if wind is not None:
+        from .wind import road_components
+
+        air = road_components(g, wind)
     bits = g.state_geometry
     n = len(bits)
     wh = np.empty(n, "f4")
@@ -74,8 +85,10 @@ def _weights(g, times, vehicle, terrain):
         gid = bits[keep] & MASK
         sec = times.seconds[row]
         wait = times.delay[row]
+        if row and air is not None:
+            air = (-air[0], -air[1])
         cost = (
-            vehicle.cost(g.length, rise if row == 0 else -rise, sec)
+            vehicle.cost(g.length, rise if row == 0 else -rise, sec, air)
             + vehicle.aux_kw * wait / 3.6
         )
         cost[banned] = np.inf
@@ -186,7 +199,9 @@ class Snap:
 class Router:
     """Reusable per-worker workspace. Optionally JIT the same search with Numba."""
 
-    def __init__(self, graph, timings, vehicle=Vehicle(), *, terrain=True, jit=False):
+    def __init__(
+        self, graph, timings, vehicle=Vehicle(), *, terrain=True, jit=False, wind=None
+    ):
         self.g, self.t, self.vehicle = graph, timings, vehicle
         if (
             timings.seconds.shape != (2, len(graph.src))
@@ -201,7 +216,9 @@ class Router:
                 or (a is not timings.turns and not np.all(np.isfinite(a)))
             ):
                 raise ValueError("Invalid timings")
-        self.wh, self.seconds = _weights(graph, timings, vehicle, terrain)
+        self.wh, self.seconds = _weights(graph, timings, vehicle, terrain, wind)
+        self.wind, self.terrain = wind, terrain
+        self._calm = None
         self.order = np.argsort(graph.state_geometry, kind="stable")
         self.keys = graph.state_geometry[self.order]
         self.dist = np.full(len(self.keys), np.inf)
@@ -237,8 +254,9 @@ class Router:
                 parts.append(1 - fraction if forward == origin else fraction)
         return np.asarray(states, "i8"), np.asarray(parts, float)
 
-    def paths(
+    def _paths(
         self,
+        weights,
         start,
         end,
         *,
@@ -258,7 +276,7 @@ class Router:
                     self.g.turn_offsets,
                     self.g.successors,
                     self.t.turns,
-                    self.wh,
+                    weights,
                     self.seconds,
                     *origins,
                     *goals,
@@ -268,9 +286,30 @@ class Router:
                     self.prev,
                 )
             )
-            if path[0] >= 0 and path not in seen:
+            # All finite prices use the same accessible turns. Avoid a
+            # second full traversal if the target is unreachable.
+            if path[0] < 0:
+                return
+            if path not in seen:
                 seen.add(path)
                 yield path
+
+    def paths(self, start, end, *, include_calm=False, **kwargs):
+        """Search wind weights first, optionally retaining calm alternatives."""
+        seen = set()
+        if "penalties" in kwargs:
+            kwargs["penalties"] = tuple(kwargs["penalties"])
+        for path in self._paths(self.wh, start, end, **kwargs):
+            seen.add(path)
+            yield path
+        if include_calm and self.wind is not None:
+            if self._calm is None:
+                self._calm = _weights(self.g, self.t, self.vehicle, self.terrain, None)[
+                    0
+                ]
+            for path in self._paths(self._calm, start, end, **kwargs):
+                if path not in seen:
+                    yield path
 
     def candidates(self, start, end, **kwargs):
         for path in self.paths(start, end, **kwargs):

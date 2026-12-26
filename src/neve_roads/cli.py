@@ -60,30 +60,88 @@ def main():
     eco.add_argument("response", type=Path)
     eco.add_argument("--max-seconds", type=float, default=float("inf"))
     eco.add_argument("--jit", action="store_true", help="Accelerate search with Numba")
-    eco.add_argument(
+    wind_input = eco.add_mutually_exclusive_group()
+    wind_input.add_argument(
+        "--wind-from",
+        nargs=2,
+        type=float,
+        metavar=("BEARING", "SPEED"),
+        help="Wind from degrees clockwise from north, m/s at 10 m",
+    )
+    wind_input.add_argument(
         "--wind",
         type=float,
         nargs=2,
         metavar=("EAST", "NORTH"),
         help="10 m wind components in m/s",
     )
-    eco.add_argument(
+    sources = eco.add_mutually_exclusive_group()
+    sources.add_argument(
+        "--road-shelter",
+        type=Path,
+        help="Precomputed road shelter for wind search and scoring",
+    )
+    sources.add_argument(
         "--lidar",
         type=Path,
         help="Local profile directory with dtm, dsm_first and optional vom",
     )
     eco.add_argument("--grid", type=Path, help="OSTN15 PROJ grid directory")
+    prepare = cmd.add_parser(
+        "shelter", help="Index wind shelter on all roads within a rectangle"
+    )
+    prepare.add_argument("graph", type=Path)
+    prepare.add_argument("output", type=Path)
+    prepare.add_argument(
+        "--bbox",
+        nargs=4,
+        required=True,
+        type=float,
+        metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+    )
+    prepare.add_argument("--lidar", type=Path, required=True)
+    prepare.add_argument(
+        "--osm", type=Path, help="Local building extract including a margin"
+    )
+    prepare.add_argument("--grid", type=Path)
+    prepare.add_argument("--radius", type=float, default=110)
+    prepare.add_argument("--spacing", type=float, default=15)
+    prepare.add_argument("--workers", type=int, default=1)
     args = vars(parser.parse_args())
     command = args.pop("command")
-    if command == "eco":
+    if command in ("eco", "shelter") and args["grid"]:
+        from pyproj import datadir
+
+        datadir.append_data_dir(str(args["grid"]))
+    if command == "shelter":
+        from .road_wind import build_road_shelter
+
+        with Graph(args["graph"]) as graph:
+            table = build_road_shelter(
+                graph,
+                args["lidar"],
+                args["bbox"],
+                osm=args["osm"],
+                radius=args["radius"],
+                spacing=args["spacing"],
+                workers=args["workers"],
+            )
+            table.save(args["output"])
+            result = table.metadata
+    elif command == "eco":
         from dataclasses import asdict
 
         from .energy import rank
+        from .road_wind import RoadShelter
         from .routing import Router, Snap
         from .timing import Timings
+        from .wind import Wind, build_routes
 
-        if args["lidar"] and args["wind"] is None:
-            parser.error("--lidar requires --wind EAST NORTH")
+        if args["wind_from"] is not None:
+            direction, speed = args["wind_from"]
+            args["wind"] = Wind.from_bearing(speed, direction).velocity
+        if (args["lidar"] or args["road_shelter"]) and args["wind"] is None:
+            parser.error("Provide --wind EAST NORTH or --wind-from BEARING SPEED")
         reference = json.loads(args["response"].read_text())["routes"][0]
         legs = reference["legs"]
         coords = reference["geometry"]["coordinates"]
@@ -94,22 +152,23 @@ def main():
             end = Snap.from_pair(
                 graph, *legs[-1]["annotation"]["nodes"][-2:], coords[-1]
             )
-            router = Router(
-                graph, Timings.from_osrm(graph, args["osrm"]), jit=args["jit"]
-            )
-            routes = list(router.candidates(start, end))
             wind = None
             if args["wind"] is not None:
-                from .wind import Wind, build_routes
-
-                shelter = None
-                if args["lidar"] and routes:
-                    if args["grid"]:
-                        from pyproj import datadir
-
-                        datadir.append_data_dir(str(args["grid"]))
-                    shelter = build_routes(args["lidar"], routes)
-                wind = Wind(tuple(args["wind"]), shelter)
+                table = (
+                    RoadShelter.load(graph, args["road_shelter"])
+                    if args["road_shelter"]
+                    else None
+                )
+                wind = Wind(tuple(args["wind"]), table)
+            router = Router(
+                graph,
+                Timings.from_osrm(graph, args["osrm"]),
+                jit=args["jit"],
+                wind=wind,
+            )
+            routes = list(router.candidates(start, end, include_calm=True))
+            if args["lidar"] and routes:
+                wind = Wind(wind.velocity, build_routes(args["lidar"], routes))
             result = {
                 "routes": [
                     {**r, "energy": asdict(e), "comparable_kwh": kwh}
