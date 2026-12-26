@@ -33,17 +33,55 @@ Install the [graph build dependencies](../README.md#build-a-graph), the projecti
 ```sh
 osmium extract -s smart -b -1.68,53.71,-1.42,53.89 \
   data/united-kingdom-latest.osm.pbf -o data/leeds.osm.pbf
-neve-roads shelter data/england data/leeds.shelter.npz \
+neve-roads shelter data/england data/leeds.nrw \
   --bbox -1.65 53.73 -1.45 53.87 --osm data/leeds.osm.pbf \
   --lidar data/lidar/compact --grid data/proj --radius 110 --spacing 15 --workers 4
 
 neve-roads eco data/england data/united-kingdom-latest.osrm leeds-route.json \
-  --road-shelter data/leeds.shelter.npz --wind-from 270 16 --max-seconds 1100 --jit
+  --road-shelter data/leeds.nrw --wind-from 270 16 --max-seconds 1100 --jit
 ```
 
-Omit `--osm` for LiDAR alone. Use a city-sized area because the building reader holds polygons and occupied 1 km raster blocks in memory. The index covers eligible spans whose midpoint falls in the rectangle. Long spans are sampled at evenly spaced subdivision centres, with at most 15 m between samples by default. Choose a radius from 30 to 250 m. Ten samples per ray extend from 5 m to the chosen radius. Directional speed fractions are rotated to true north and averaged along the span. At least half the sampled locations must support a sector. Each indexed span has 16 bytes of directional weights before compression, plus its identifier. The index stores a fingerprint of graph span order, coordinates and flags.
+Omit `--osm` for LiDAR alone. Rectangle mode holds the building extract in memory, so use a local extract with a margin. It covers eligible spans whose midpoint falls in the rectangle. Long spans use evenly spaced subdivision centres, at most 15 m apart by default. Choose a radius from 30 to 250 m. Ten samples per ray extend from 5 m to the chosen radius. Directional speed fractions are rotated to true north and averaged along the span. At least half the sampled locations must support a sector.
 
-The rectangle determines **coverage**, not a routing boundary. Roads outside the index receive the uniform 60% fallback. Check shelter coverage before comparing paths. Without `--road-shelter`, search uses uniform exposure. The existing `--lidar` option builds finer sample-level shelter for final scoring only.
+### Choose a wind profile
+
+Wind is optional. For terrain only, skip the shelter build and omit wind arguments from `eco`. For uniform exposure use `--wind-from` without `--road-shelter`. The default **when creating a shelter file** is `balanced`. The same router accepts all five encodings.
+
+| `--profile` | Encoding | Code per complete span |
+| --- | --- | ---: |
+| `micro` | One learned profile from a dictionary of up to 256 | 1 byte |
+| `compact` | First profile plus a residual correction | 2 bytes |
+| `balanced` | RVQ24, first profile plus two corrections | 3 bytes |
+| `precision` | Mean and five Fourier harmonics with fitted quantisation levels | 5 bytes |
+| `lossless` | Sixteen original directional values | 16 bytes |
+
+These widths exclude shared decoder data, span identifiers, metadata and lossless exceptions. The new `.nrw` sidecar uses a graph fingerprint, delta-coded span IDs and a checksummed Zstandard frame. Missing or out-of-range profiles are stored exactly. The decoder expands the 16 values per span at load time. The disk savings do not carry over to steady-state table memory. No PyTorch, LiDAR, OSM reader or projection grid is required to read a built road index.
+
+For a reusable master add `--profile lossless` to `shelter`. Repack a lossless master or an original v1 road `.shelter.npz` without running the LiDAR builder again.
+
+```sh
+neve-roads compress-wind data/england data/leeds-lossless.nrw data/leeds.nrw
+neve-roads compress-wind data/england data/leeds-lossless.nrw data/leeds-small.nrw --profile compact
+```
+
+In Python, call `index.save(path, profile="balanced")` and inspect `RoadShelter.load(graph, path).profile`. The sparse point cache described below uses its own format. A road index must match the graph's span order, coordinates and flags. Rebuild it for a separately tiled or reordered graph. See the [compression experiments and benchmark results](wind-results/README.md).
+
+### Build the full graph in resumable tiles
+
+Use `--work` in place of `--bbox` for the whole graph. Supply a dedicated empty work directory and a matching OSM snapshot. The optional prefilter below retains referenced objects. The build accepts the unfiltered snapshot as well.
+
+```sh
+osmium tags-filter data/united-kingdom-latest.osm.pbf wr/building wr/building:part -o data/buildings.osm.pbf
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 neve-roads shelter data/england data/england.nrw \
+  --work work/england-wind --lidar data/lidar/compact --grid data/proj \
+  --osm data/buildings.osm.pbf --workers 4
+```
+
+Run the same command after interruption. The builder partitions road samples and building footprints, then checkpoints 10 km British National Grid squares. It reads neighbouring LiDAR chunks and duplicates relevant polygons within a 250 m margin so rays work across seams. It rejoins subdivision samples in graph order before averaging and trains a single shared model for the entire index. Change the output profile without rebuilding completed squares. Use a new work directory if the source, projection, graph or sampling settings change. The resume check covers graph identity, OSM content and LiDAR file inventory, sizes and modification times. It assumes the sources are immutable during a run. Do not run concurrent builds against the same directory.
+
+Allow a few GB per worker in addition to the graph, national arrays and temporary OSM node index. Start with one worker on a small machine. The OSTN15 projection and tile layout currently target Great Britain. Monitor `valid_fraction`, `complete_spans` and `unsupported_spans` in the output. Unsupported sectors retain the normal fallback behaviour.
+
+In rectangle mode, the rectangle determines **coverage**, not a routing boundary. Roads outside the index receive the uniform 60% fallback. Check shelter coverage before comparing paths. Without `--road-shelter`, search uses uniform exposure. The existing `--lidar` option builds finer sample-level shelter for final scoring only.
 
 ### What reconstruction means
 
@@ -57,7 +95,7 @@ Using the graph, timings, vehicle and snaps in the [routing example](routing.md)
 from neve_roads.road_wind import RoadShelter
 from neve_roads.wind import Wind
 
-index = RoadShelter.load(graph, "data/leeds.shelter.npz")
+index = RoadShelter.load(graph, "data/leeds.nrw")
 wind = Wind.from_bearing(speed=16, direction=270, shelter=index)
 router = Router(graph, times, car, wind=wind, jit=True)
 paths = router.candidates(start, end, include_calm=True)
@@ -111,7 +149,7 @@ The radii, permeability and attenuation curve are modelling assumptions. They ar
 After building the Leeds index above, run the synthetic example with Numba installed.
 
 ```sh
-python examples/leeds_wind.py data/england data/united-kingdom-latest.osrm data/leeds.shelter.npz
+python examples/leeds_wind.py data/england data/united-kingdom-latest.osrm data/leeds.nrw
 ```
 
 The example searches the whole graph twice, with 16 m/s from the east and west, retaining calm candidates and applying a 1,521 s time limit. It then scores both winners under all three scenarios using a common net height reference. On the October 2026 England graph these routes are about 14.5 km each. The estimated difference is less than 1 Wh in calm air. A westerly favours B by 43 Wh and an easterly favours A by 74 Wh. This example was selected to illustrate a switch. It is not representative of average energy savings. No measured vehicle energy was used.

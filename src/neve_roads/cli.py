@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import Graph
+from . import Graph, wind_codec
 
 
 def main():
@@ -88,14 +88,20 @@ def main():
     )
     eco.add_argument("--grid", type=Path, help="OSTN15 PROJ grid directory")
     prepare = cmd.add_parser(
-        "shelter", help="Index wind shelter on all roads within a rectangle"
+        "shelter",
+        help="Build directional wind shelter for a rectangle or the whole graph",
     )
     prepare.add_argument("graph", type=Path)
     prepare.add_argument("output", type=Path)
-    prepare.add_argument(
+    extent = prepare.add_mutually_exclusive_group(required=True)
+    extent.add_argument(
+        "--work",
+        type=Path,
+        help="Build the whole graph in a dedicated resumable directory",
+    )
+    extent.add_argument(
         "--bbox",
         nargs=4,
-        required=True,
         type=float,
         metavar=("WEST", "SOUTH", "EAST", "NORTH"),
     )
@@ -107,27 +113,61 @@ def main():
     prepare.add_argument("--radius", type=float, default=110)
     prepare.add_argument("--spacing", type=float, default=15)
     prepare.add_argument("--workers", type=int, default=1)
+    repack = cmd.add_parser(
+        "compress-wind", help="Repack an existing lossless wind index without LiDAR"
+    )
+    repack.add_argument("graph", type=Path)
+    repack.add_argument("source", type=Path)
+    repack.add_argument("output", type=Path)
+    for sub in (prepare, repack):
+        sub.add_argument(
+            "--profile",
+            choices=wind_codec.PROFILES,
+            default=wind_codec.DEFAULT,
+            help="Wind encoding (default: balanced, RVQ24)",
+        )
     args = vars(parser.parse_args())
     command = args.pop("command")
     if command in ("eco", "shelter") and args["grid"]:
         from pyproj import datadir
 
         datadir.append_data_dir(str(args["grid"]))
-    if command == "shelter":
+    if command == "compress-wind":
+        from .road_wind import RoadShelter
+
+        if args["source"].resolve() == args["output"].resolve():
+            parser.error("Use a separate output file")
+        with Graph(args["graph"]) as graph:
+            table = RoadShelter.load(graph, args["source"])
+            if table.profile != "lossless":
+                parser.error("Repack from the original lossless index")
+            table.save(args["output"], profile=args["profile"])
+            result = {
+                **table.metadata,
+                "profile": args["profile"],
+                "bytes": args["output"].stat().st_size,
+            }
+    elif command == "shelter":
         from .road_wind import build_road_shelter
+        from .wind_tiles import build_country
 
         with Graph(args["graph"]) as graph:
-            table = build_road_shelter(
+            builder = build_country if args["work"] else build_road_shelter
+            table = builder(
                 graph,
                 args["lidar"],
-                args["bbox"],
+                args["work"] or args["bbox"],
                 osm=args["osm"],
                 radius=args["radius"],
                 spacing=args["spacing"],
                 workers=args["workers"],
             )
-            table.save(args["output"])
-            result = table.metadata
+            table.save(args["output"], profile=args["profile"])
+            result = {
+                **table.metadata,
+                "profile": args["profile"],
+                "bytes": args["output"].stat().st_size,
+            }
     elif command == "eco":
         from dataclasses import asdict
 

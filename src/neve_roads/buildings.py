@@ -20,11 +20,18 @@ def height(tags):
     return np.nan, "lidar"
 
 
-def _footprints(path):
+def _footprint_batches(path, batch=50000):
     import osmium as osm
     import shapely as sh
 
     from .shelter import _projection
+
+    def project(polygons, heights, sources):
+        shapes = sh.transform(
+            sh.from_wkb(polygons), _projection().transform, interleaved=False
+        )
+        mask = sh.is_valid(shapes) & (sh.area(shapes) > 0)
+        return shapes[mask], np.array(heights)[mask], np.array(sources)[mask]
 
     reader = (
         osm.FileProcessor(str(path))
@@ -56,13 +63,18 @@ def _footprints(path):
         polygons.append(wkb)
         heights.append(h)
         sources.append(source)
-    if not polygons:
+        if len(polygons) == batch:
+            yield project(polygons, heights, sources)
+            polygons, heights, sources = [], [], []
+    if polygons:
+        yield project(polygons, heights, sources)
+
+
+def _footprints(path):
+    batches = list(_footprint_batches(path))
+    if not batches:
         raise ValueError("No building polygons in OSM extract")
-    shapes = sh.transform(
-        sh.from_wkb(polygons), _projection().transform, interleaved=False
-    )
-    mask = sh.is_valid(shapes) & (sh.area(shapes) > 0)
-    return shapes[mask], np.array(heights)[mask], np.array(sources)[mask]
+    return tuple(np.concatenate(a) for a in zip(*batches))
 
 
 class Buildings:
