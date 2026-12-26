@@ -1,0 +1,43 @@
+{
+  "metadata": {
+    "spacing_m": 15,
+    "spans": 22413202,
+    "samples": 44560397,
+    "tiles": 1477,
+    "radius_m": 110,
+    "cells": 44546764,
+    "valid_fraction": 0.997377985082185,
+    "complete_spans": 22352613,
+    "unsupported_spans": 57763,
+    "osm_buildings": true,
+    "source": "compact",
+    "attribution": [
+      "© OpenStreetMap contributors (ODbL 1.0), https://www.openstreetmap.org/copyright",
+      "Contains Environment Agency information © Environment Agency copyright and/or database right 2022. All rights reserved. Licensed under the Open Government Licence v3.0."
+    ],
+    "pbf_timestamp": "2026-10-08T20:21:06Z"
+  },
+  "leeds_exact": 1.0,
+  "balanced": {
+    "file": "england.balanced.nrw",
+    "size": 67228100,
+    "sha256": "8fecee65c06b9dd72ed48bb2e44592c838337af906f6a15de0d8c04e49594628",
+    "encode_seconds": 17.977425416989718,
+    "load_seconds": 1.1856842120178044,
+    "mean_error_pp": 1.4726845119665688,
+    "p95_pp": 4.0,
+    "max_error_pp": 21.5,
+    "leeds_error_pp": 1.6179128631810755
+  },
+  "lossless": {
+    "file": "england.lossless.nrw",
+    "size": 281475233,
+    "sha256": "a389e73bd8e964280347a54dd5a364927ba938e14893ae1bec7b5ecc8feabe05",
+    "encode_seconds": 4.25464900204679,
+    "load_seconds": 0.7156175999552943,
+    "mean_error_pp": 0.0,
+    "p95_pp": 0.0,
+    "max_error_pp": 0.0,
+    "leeds_error_pp": 0.0
+  }
+}

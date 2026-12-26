@@ -2,6 +2,27 @@
 
 The wind index estimates what fraction of the ambient wind reaches a road from each of 16 directions. These tests measure how well compressed data reproduces the original shelter model. No measured car journeys or roadside anemometer data were used. All results are for static scenarios.
 
+## England build
+
+[Aggregate measurements and SHA-256 checksums](england.json) · [Build instructions](../wind.md#build-the-full-graph-in-resumable-tiles)
+
+The full graph run covered **22,413,202 eligible road spans**, 44,560,397 sample locations and 1,477 British National Grid squares. It used the same 15 m maximum spacing, 110 m radius, three LiDAR layers and OSM building model as the Leeds study. All 140,770 Leeds profiles matched the previous city build exactly before compression.
+
+| Result | Balanced RVQ24 | Lossless |
+| --- | ---: | ---: |
+| On-disk size, decimal MB | 67.23 | 281.48 |
+| Encode, seconds | 17.98 | 4.25 |
+| Load and validate, seconds | 1.19 | 0.72 |
+| Mean absolute exposure error, pp | 1.47 | 0 |
+| 95th percentile error, pp | 4.00 | 0 |
+| Maximum error, pp | 21.50 | 0 |
+
+Errors compare the decoded file against the original table on supported sectors. The model was fitted to a sample of the same national index. The file preserved the missing-data mask exactly. Overall, 99.738% of span–direction pairs had coverage. Of the eligible spans, 22,352,613 were complete, 2,826 partial and 57,763 entirely unsupported. The fallback fraction still applies wherever directional data is unavailable.
+
+On a Ryzen 7 H 255 with 12 workers, the tile pass took 20 minutes and 1 second. Assembly, encoding and verifying both files took another 52 seconds. Total wall time was about 27 minutes including input preparation and overlapping transfers to local SSD. The job used an optimised Névé Rust decoder for NVPK reads. The timings are single-run observations. Rebuilding on a different machine, snapshot or decoder version may change the results.
+
+The national balanced index retained the example route switch. At 16 m/s, route A used approximately 73 Wh less in easterly wind, while route B used approximately 43 Wh less in westerly wind. The calm-air difference was under 1 Wh. These are model estimates on deliberately selected synthetic endpoints. The summary contains aggregate results only. The binary sidecars require the matching v1 graph and are separate from the published road tile bundles.
+
 ## Shipped profiles on Leeds
 
 The [Leeds build](../wind.md#build-a-reusable-road-index) covered 140,770 spans and 266,643 unique 1 m sampling cells. It used the October 2026 England graph, 15 m maximum spacing, a 110 m radius, compact DTM, first-return DSM, vegetation and OSM building extrusions. The original v1 file was 2,036,997 bytes. The table below includes the shared decoder, metadata, graph binding, indices and compressed profiles.
