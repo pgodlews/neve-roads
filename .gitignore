@@ -24,3 +24,5 @@ work/
 /site/places.json
 *.nrt
 *.nrb
+*.shelter.npz
+*.nrw

@@ -34,7 +34,7 @@ The portable directory contains a UTF-8 manifest and little-endian NumPy arrays.
 | `turn_offsets`, `successors` | Compressed sparse row adjacency indexed by local directed state |
 | `offsets` | Start and end height offsets for each span |
 
-All offsets are half-open. OSRM states can repeat a geometry for turn restrictions via a way. The turn graph includes only whole geometries. Partial geometries can still be queried by node pair. Turn continuity was checked at build time. The graph supplies adjacency and elevation. OSRM retains routing costs, restrictions, snapping and live route selection.
+All offsets are half-open. OSRM states can repeat a geometry for turn restrictions via a way. The turn graph includes only whole geometries. Partial geometries can still be queried by node pair. Turn continuity was checked at build time. The graph supplies adjacency and elevation. The [experimental router](routing.md) imports static timing data separately from the matching OSRM extract. Snapping and live route selection remain external.
 
 Heights are nearest-cell samples in the British National Grid, using OSTN15. Out-of-grid cross-border endpoints use a fallback projection for geometry. Ferry intervals get missing samples. The delta format stores at most 4,096 heights per checksummed Zstandard frame. The unsigned 16-bit code is the rounded value of `(metres + 200) / (2 * error_m)`. Code 65535 represents a gap. Each frame resets the accumulator to zero. Differences and prefix sums use modulo 65536 arithmetic. The block byte offsets live in `blocks.npy`. Native NVPK uses a padded row-major float32 grid and the same span offsets. Both encoders verify the decoded mask and maximum error before the manifest is written.
 

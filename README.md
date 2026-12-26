@@ -2,7 +2,9 @@
 
 ![An orange route winds through a village and over contoured hills, with junctions and elevation samples marked along the road.](docs/assets/neve-roads.webp)
 
-**How much extra energy does the hill cost?** Névé Roads combines OpenStreetMap roads with 1 m LiDAR terrain to compare climbs, gradients and estimated EV energy use along OSRM routes. OSRM finds the routes. Névé Roads reads their elevation profiles offline.
+**How much extra energy does the hill cost?** Névé Roads combines OpenStreetMap roads with 1 m LiDAR terrain to compare climbs, gradients and estimated EV energy use along OSRM routes. Score OSRM alternatives offline or use the [experimental energy router](docs/routing.md) to search the directed graph for additional routes. The optional [wind model](docs/wind.md) combines LiDAR and OpenStreetMap buildings to search for sheltered routes at a given wind speed and direction.
+
+Wind data lives in an optional sidecar. Build it by rectangle or [resume a whole-graph build](docs/wind.md#build-the-full-graph-in-resumable-tiles). The default RVQ24 profile uses three bytes per fully covered span before indexing and compression. [See the Leeds compression and routing experiments](docs/wind-results/README.md).
 
 **[Open the tile explorer](https://pgodlews.github.io/neve-roads/) · [England dataset](https://huggingface.co/datasets/pgodlews/neve-roads-england) · [Leeds example graph (10.67 MB)](https://huggingface.co/datasets/pgodlews/neve-roads-england/resolve/main/examples/leeds.nrb)**
 
