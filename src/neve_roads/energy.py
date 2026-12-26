@@ -20,6 +20,7 @@ class Estimate:
     distance_m: float
     ferry_m: float
     extreme_m: float
+    shelter_coverage: float | None = None
 
     @property
     def net_m(self):
@@ -42,7 +43,7 @@ def _motion(distance, duration, grid):
     return np.maximum(1, (np.sqrt(u[:-1]) + np.sqrt(u[1:])) / 2), np.diff(u)
 
 
-def estimate(graph, route, vehicle=DEFAULT_VEHICLE):
+def estimate(graph, route, vehicle=DEFAULT_VEHICLE, *, wind=None):
     """Moving-speed estimate. Unsupported elevations contribute zero slope."""
     eta = float(route["duration"])
     annotations = [leg["annotation"] for leg in route["legs"]]
@@ -71,9 +72,22 @@ def estimate(graph, route, vehicle=DEFAULT_VEHICLE):
         k = min(len(dx), grid.searchsorted(x[-1]))
         dh[j:k] += np.diff(np.interp(grid[j : k + 1], x, z))
     v, dv2 = _motion(d[d > 0], tm[d > 0], grid)
+    aero = v**2
+    coverage = None
+    if wind is not None:
+        from .wind import drag_term, samples
+
+        mid = (grid[1:] + grid[:-1]) / 2
+        position = samples(route, d, mid)
+        dt = dx / v
+        elapsed = (dt.cumsum() - 0.5 * dt) * eta / dt.sum()
+        flags = p.flags[p.distance_m[1:].searchsorted(mid)]
+        head, cross, known_wind = wind.components(elapsed, *position, flags)
+        aero = drag_term(v, head, cross)
+        coverage = float(dx[known_wind].sum() / total)
     work = (
         vehicle.mass_kg * 9.80665 * (vehicle.rolling * dx + dh)
-        + 0.6125 * vehicle.drag_area_m2 * v**2 * dx
+        + 0.6125 * vehicle.drag_area_m2 * aero * dx
         + 0.5 * vehicle.mass_kg * dv2
     )
     joules = np.where(
@@ -93,11 +107,18 @@ def estimate(graph, route, vehicle=DEFAULT_VEHICLE):
         float(total),
         float(ferry),
         float(extreme),
+        coverage,
     )
 
 
 def rank(
-    graph, routes, vehicle=DEFAULT_VEHICLE, *, max_seconds=np.inf, min_coverage=0.9
+    graph,
+    routes,
+    vehicle=DEFAULT_VEHICLE,
+    *,
+    max_seconds=np.inf,
+    min_coverage=0.9,
+    wind=None,
 ):
     """Yield (comparable kWh, estimate, route) for routes with shared endpoints.
 
@@ -111,7 +132,7 @@ def rank(
     for route in routes:
         if route["duration"] > max_seconds:
             continue
-        e = estimate(graph, route, vehicle)
+        e = estimate(graph, route, vehicle, wind=wind)
         if (
             e.coverage < min_coverage
             or e.ferry_m >= 1

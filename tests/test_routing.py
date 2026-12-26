@@ -173,3 +173,23 @@ def test_timing_adapter(monkeypatch, tmp_path):
     hashes["geometry"] = "invalid"
     with pytest.raises(ValueError, match="mismatch"):
         Timings.from_osrm(g, tmp_path / "test")
+
+
+def test_optional_route_wind(fork):
+    from neve_roads.wind import Wind
+
+    g, t = fork
+    (route,) = Router(g, t).candidates(Snap(5, 0), Snap(5, 1))
+    base = estimate(g, route)
+    assert base.shelter_coverage is None
+
+    def tail(elapsed, lon, lat):
+        assert np.all(np.diff(elapsed) > 0)
+        assert 0 < elapsed[0] < elapsed[-1] < route["duration"]
+        return 5, 0
+
+    assert estimate(g, route, wind=Wind((0, 0))).kwh == pytest.approx(base.kwh)
+    assert estimate(g, route, wind=Wind(tail)).kwh < base.kwh
+    kwh, e, _ = next(rank(g, [route], wind=Wind((-5, 0))))
+    assert kwh > base.kwh
+    assert e.shelter_coverage == 0

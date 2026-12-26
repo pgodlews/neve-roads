@@ -16,6 +16,8 @@ Numba is optional. Omit both `numba` and `--jit` for small graphs. The first cal
 
 The output has a `routes` array sorted by `comparable_kwh`. Each route includes full coordinates, a single leg with node, distance and moving-time annotations, and an `energy` estimate. The empty array means no suitable candidate was found. On the October 2026 England build the example yields two candidates, 8.77 km at 1.342 kWh and 8.90 km at 1.352 kWh. That small gap is well within modelling uncertainty.
 
+See [directional wind shelter](wind.md) to score candidates in wind with optional local LiDAR.
+
 ## Reuse the router
 
 ```python

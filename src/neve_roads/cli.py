@@ -60,6 +60,19 @@ def main():
     eco.add_argument("response", type=Path)
     eco.add_argument("--max-seconds", type=float, default=float("inf"))
     eco.add_argument("--jit", action="store_true", help="Accelerate search with Numba")
+    eco.add_argument(
+        "--wind",
+        type=float,
+        nargs=2,
+        metavar=("EAST", "NORTH"),
+        help="10 m wind components in m/s",
+    )
+    eco.add_argument(
+        "--lidar",
+        type=Path,
+        help="Local profile directory with dtm, dsm_first and optional vom",
+    )
+    eco.add_argument("--grid", type=Path, help="OSTN15 PROJ grid directory")
     args = vars(parser.parse_args())
     command = args.pop("command")
     if command == "eco":
@@ -69,6 +82,8 @@ def main():
         from .routing import Router, Snap
         from .timing import Timings
 
+        if args["lidar"] and args["wind"] is None:
+            parser.error("--lidar requires --wind EAST NORTH")
         reference = json.loads(args["response"].read_text())["routes"][0]
         legs = reference["legs"]
         coords = reference["geometry"]["coordinates"]
@@ -82,12 +97,26 @@ def main():
             router = Router(
                 graph, Timings.from_osrm(graph, args["osrm"]), jit=args["jit"]
             )
+            routes = list(router.candidates(start, end))
+            wind = None
+            if args["wind"] is not None:
+                from .wind import Wind, build_routes
+
+                shelter = None
+                if args["lidar"] and routes:
+                    if args["grid"]:
+                        from pyproj import datadir
+
+                        datadir.append_data_dir(str(args["grid"]))
+                    shelter = build_routes(args["lidar"], routes)
+                wind = Wind(tuple(args["wind"]), shelter)
             result = {
                 "routes": [
                     {**r, "energy": asdict(e), "comparable_kwh": kwh}
                     for kwh, e, r in rank(
                         graph,
-                        router.candidates(start, end),
+                        routes,
+                        wind=wind,
                         max_seconds=args["max_seconds"],
                     )
                 ]
